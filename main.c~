@@ -1,0 +1,79 @@
+#include <stdint.h>
+#include <stdbool.h>
+#include "fsl_device_registers.h"
+#include "CLK.h"
+
+#define LED_PIN     0U  /* PTA0 */
+
+/* Самописная функция перевода float в строку без использования stdio/printf */
+static void float_to_str(float val, char *buf, uint8_t decimals)
+{
+    uint32_t idx = 0U;
+
+    if (val < 0.0f) {
+        buf[idx++] = '-';
+        val = -val;
+    }
+
+    uint32_t int_part = (uint32_t)val;
+    float frac_part = val - (float)int_part;
+
+    /* Перевод целой части в обратном порядке */
+    char tmp[12];
+    uint8_t t_idx = 0U;
+    if (int_part == 0U) {
+        tmp[t_idx++] = '0';
+    } else {
+        while (int_part > 0U) {
+            tmp[t_idx++] = (char)('0' + (int_part % 10U));
+            int_part /= 10U;
+        }
+    }
+    while (t_idx > 0U) {
+        buf[idx++] = tmp[--t_idx];
+    }
+
+    /* Дробная часть */
+    if (decimals > 0U) {
+        buf[idx++] = '.';
+        for (uint8_t i = 0U; i < decimals; i++) {
+            frac_part *= 10.0f;
+            uint32_t digit = (uint32_t)frac_part;
+            buf[idx++] = (char)('0' + digit);
+            frac_part -= (float)digit;
+        }
+    }
+
+    buf[idx] = '\0';
+}
+
+/* Буфер в глобальной памяти, чтобы его можно было посмотреть в отладчике или отправить в UART */
+volatile char debug_str[24];
+volatile float test_result = 0.0f;
+
+int main(void)
+{
+
+    CLK_Init_8MHz_to_32MHz();
+    /* Настройка PTA0 на выход */
+    GPIOA->PDDR |= (1U << LED_PIN);
+
+    /* Проверка вычислений с плавающей точкой (soft-float) */
+    volatile float a = 12.34f;
+    volatile float b = 2.5f;
+    test_result = (a * b) + 1.15f; /* Ожидаем 32.000 */
+
+    /* Проверка самописной конвертации float -> char[] */
+    float_to_str(test_result, (char *)debug_str, 3U);
+
+    /* Используем float для расчета задержки мигания */
+    uint32_t delay_ticks = (uint32_t)(test_result * 10000.0f);
+
+    while (1) {
+        GPIOA->PTOR = (1U << LED_PIN);
+
+        for (volatile uint32_t i = 0U; i < delay_ticks; i++) {
+            __NOP();
+        }
+    }
+}

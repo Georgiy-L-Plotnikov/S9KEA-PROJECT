@@ -1,0 +1,44 @@
+[
+{
+  "directory": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build",
+  "command": "/usr/bin/arm-none-eabi-gcc -DCPU_MKE02Z64VLH4 -DDISABLE_WDOG=1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/periph1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/cmsis -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4 -mcpu=cortex-m0plus -mthumb -mfloat-abi=soft -O2 -flto -ffunction-sections -fdata-sections -Wall -Wextra -std=c99 -o CMakeFiles/s9kea64_firmware.elf.dir/main.c.obj -c /home/komp/00_PROGRAMMING/00_s9kea_project_New3/main.c",
+  "file": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/main.c",
+  "output": "CMakeFiles/s9kea64_firmware.elf.dir/main.c.obj"
+},
+{
+  "directory": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build",
+  "command": "/usr/bin/arm-none-eabi-gcc -DCPU_MKE02Z64VLH4 -DDISABLE_WDOG=1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/periph1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/cmsis -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4 -mcpu=cortex-m0plus -mthumb -mfloat-abi=soft -O2 -flto -ffunction-sections -fdata-sections -Wall -Wextra -std=c99 -o CMakeFiles/s9kea64_firmware.elf.dir/CLK.c.obj -c /home/komp/00_PROGRAMMING/00_s9kea_project_New3/CLK.c",
+  "file": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/CLK.c",
+  "output": "CMakeFiles/s9kea64_firmware.elf.dir/CLK.c.obj"
+},
+{
+  "directory": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build",
+  "command": "/usr/bin/arm-none-eabi-gcc -DCPU_MKE02Z64VLH4 -DDISABLE_WDOG=1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/periph1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/cmsis -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4 -mcpu=cortex-m0plus -mthumb -mfloat-abi=soft -O2 -flto -ffunction-sections -fdata-sections -Wall -Wextra -std=c99 -o CMakeFiles/s9kea64_firmware.elf.dir/PIT0.c.obj -c /home/komp/00_PROGRAMMING/00_s9kea_project_New3/PIT0.c",
+  "file": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/PIT0.c",
+  "output": "CMakeFiles/s9kea64_firmware.elf.dir/PIT0.c.obj"
+},
+{
+  "directory": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build",
+  "command": "/usr/bin/arm-none-eabi-gcc -DCPU_MKE02Z64VLH4 -DDISABLE_WDOG=1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/periph1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/cmsis -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4 -mcpu=cortex-m0plus -mthumb -mfloat-abi=soft -O2 -flto -ffunction-sections -fdata-sections -Wall -Wextra -std=c99 -o CMakeFiles/s9kea64_firmware.elf.dir/handle_cycle_1ms.c.obj -c /home/komp/00_PROGRAMMING/00_s9kea_project_New3/handle_cycle_1ms.c",
+  "file": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/handle_cycle_1ms.c",
+  "output": "CMakeFiles/s9kea64_firmware.elf.dir/handle_cycle_1ms.c.obj"
+},
+{
+  "directory": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build",
+  "command": "/usr/bin/arm-none-eabi-gcc -DCPU_MKE02Z64VLH4 -DDISABLE_WDOG=1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/periph1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/cmsis -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4 -mcpu=cortex-m0plus -mthumb -mfloat-abi=soft -O2 -flto -ffunction-sections -fdata-sections -Wall -Wextra -std=c99 -o CMakeFiles/s9kea64_firmware.elf.dir/uart_cli.c.obj -c /home/komp/00_PROGRAMMING/00_s9kea_project_New3/uart_cli.c",
+  "file": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/uart_cli.c",
+  "output": "CMakeFiles/s9kea64_firmware.elf.dir/uart_cli.c.obj"
+},
+{
+  "directory": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build",
+  "command": "/usr/bin/arm-none-eabi-gcc -DCPU_MKE02Z64VLH4 -DDISABLE_WDOG=1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/periph1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/cmsis -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4 -mcpu=cortex-m0plus -mthumb -mfloat-abi=soft -O2 -flto -ffunction-sections -fdata-sections -Wall -Wextra -std=c99 -o CMakeFiles/s9kea64_firmware.elf.dir/MKE02Z4/system_MKE02Z4.c.obj -c /home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4/system_MKE02Z4.c",
+  "file": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4/system_MKE02Z4.c",
+  "output": "CMakeFiles/s9kea64_firmware.elf.dir/MKE02Z4/system_MKE02Z4.c.obj"
+},
+{
+  "directory": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build",
+  "command": "/usr/bin/arm-none-eabi-gcc -DCPU_MKE02Z64VLH4 -DDISABLE_WDOG=1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/periph1 -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/cmsis -I/home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4 -mcpu=cortex-m0plus -mthumb -mfloat-abi=soft -x assembler-with-cpp -D__STARTUP_CLEAR_BSS -D__START=main -o CMakeFiles/s9kea64_firmware.elf.dir/MKE02Z4/gcc/startup_MKE02Z4.S.obj -c /home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4/gcc/startup_MKE02Z4.S",
+  "file": "/home/komp/00_PROGRAMMING/00_s9kea_project_New3/MKE02Z4/gcc/startup_MKE02Z4.S",
+  "output": "CMakeFiles/s9kea64_firmware.elf.dir/MKE02Z4/gcc/startup_MKE02Z4.S.obj"
+}
+]

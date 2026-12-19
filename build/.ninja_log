@@ -1,0 +1,9 @@
+# ninja log v5
+3	16	1796527508303226369	CMakeFiles/s9kea64_firmware.elf.dir/MKE02Z4/gcc/startup_MKE02Z4.S.obj	c55b793322579841
+2	37	1796527508324226321	CMakeFiles/s9kea64_firmware.elf.dir/handle_cycle_1ms.c.obj	801f8a5e147de550
+1	37	1796527508324226321	CMakeFiles/s9kea64_firmware.elf.dir/main.c.obj	d730c706d421e4a7
+1	37	1796527508324226321	CMakeFiles/s9kea64_firmware.elf.dir/CLK.c.obj	914d8b7884c501d8
+2	38	1796527508326226316	CMakeFiles/s9kea64_firmware.elf.dir/PIT0.c.obj	d642687b5a09d588
+2	39	1796527508326226316	CMakeFiles/s9kea64_firmware.elf.dir/MKE02Z4/system_MKE02Z4.c.obj	e88ab099d37f2b88
+2	88	1796527508375226203	CMakeFiles/s9kea64_firmware.elf.dir/uart_cli.c.obj	725ef89cf22bd52d
+88	411	1796527508683225495	s9kea64_firmware.elf	77ada9b4c4ef7cd9

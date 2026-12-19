@@ -1,0 +1,446 @@
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+// uart_cli.c
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+#include "fsl_device_registers.h"
+#include "uart_cli.h"
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+// КОНФИГУРАЦИЯ И КОНСТАНТЫ
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+#define CLI_RX_BUF_SIZE         64U
+#define FLASH_CLK_DIV           15U         // 16 МГц / (15 + 1) = 1.0 МГц (требование FTMRH)
+
+// Команды контроллера памяти FTMRH (S9KEAZN64AMLH)
+#define FTMRH_CMD_ERASE_SECTOR  0x0AU       // Стирание сектора Flash (512 байт)
+#define FTMRH_CMD_PROGRAM_FLASH 0x06U       // Запись 4 байт (Longword) во Flash
+#define FTMRH_CMD_PROGRAM_EEP   0x11U       // Запись 1 байта в EEPROM
+
+// Границы памяти МК
+#define EEPROM_BASE_ADDR        0x10000000UL
+#define EEPROM_SIZE_BYTES       256U
+#define FLASH_BASE_ADDR         0x00000000UL
+#define FLASH_TOTAL_SIZE        0x00010000UL // 64 КБ
+#define FLASH_SAFE_WRITE_START  0x00008000UL // Защита первых 32 КБ от случайной перезаписи кода
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+// ЛОКАЛЬНЫЕ ПЕРЕМЕННЫЕ ПРИЕМНОГО БУФЕРА
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+static volatile char    rx_buf[CLI_RX_BUF_SIZE];
+static volatile uint8_t rx_idx       = 0U;
+static volatile bool    cmd_ready    = false;
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+// БЛОК 1: НИЗКОУРОВНЕВЫЙ ДРАЙВЕР UART1 (9600 БОД @ 16 МГц)
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void UART_SendChar(uint8_t ch)
+{
+  while ((UART1->S1 & UART_S1_TDRE_MASK) == 0U) {
+    /* Ожидание освобождения буфера передачи */
+  }
+  UART1->D = ch;
+}
+
+void UART_SendStr(const char *str)
+{
+  while (*str != '\0') {
+    UART_SendChar((uint8_t)(*str++));
+  }
+}
+
+void UART_SendHex8(uint8_t val)
+{
+  const char hex_chars[] = "0123456789ABCDEF";
+  UART_SendChar((uint8_t)hex_chars[(val >> 4) & 0x0FU]);
+  UART_SendChar((uint8_t)hex_chars[val & 0x0FU]);
+}
+
+void UART_SendHex32(uint32_t val)
+{
+  UART_SendStr("0x");
+  UART_SendHex8((uint8_t)(val >> 24));
+  UART_SendHex8((uint8_t)(val >> 16));
+  UART_SendHex8((uint8_t)(val >> 8));
+  UART_SendHex8((uint8_t)(val));
+}
+
+void UART1_IRQHandler(void)
+{
+  uint8_t status = UART1->S1;
+
+  if ((status & UART_S1_RDRF_MASK) != 0U) {
+    char ch = (char)UART1->D;
+
+    if (!cmd_ready) {
+      if (ch == '\r' || ch == '\n') {
+	if (rx_idx > 0U) {
+	  rx_buf[rx_idx] = '\0';
+	  cmd_ready = true;
+	  UART_SendStr("\r\n");
+	}
+      } else if (ch == '\b' || ch == 0x7FU) {
+	/* Поддержка Backspace в терминале */
+	if (rx_idx > 0U) {
+	  rx_idx--;
+	  UART_SendStr("\b \b");
+	}
+      } else if (rx_idx < (CLI_RX_BUF_SIZE - 1U)) {
+	rx_buf[rx_idx++] = ch;
+	UART_SendChar((uint8_t)ch); // Эхо символа в терминал
+      }
+    }
+  }
+
+  /* Сброс возможных аппаратных ошибок линии, чтобы прерывание не зациклилось */
+  if ((status & (UART_S1_OR_MASK | UART_S1_NF_MASK | UART_S1_FE_MASK | UART_S1_PF_MASK)) != 0U) {
+    (void)UART1->D;
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+// БЛОК 2: ДРАЙВЕР ПАМЯТИ FLASH И EEPROM (FTMRH)
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static void FTMRH_Init(void)
+{
+  while ((FTMRH->FSTAT & FTMRH_FSTAT_CCIF_MASK) == 0U) {}
+
+  if ((FTMRH->FCLKDIV & FTMRH_FCLKDIV_FDIVLCK_MASK) == 0U) {
+    FTMRH->FCLKDIV = (FTMRH->FCLKDIV & ~FTMRH_FCLKDIV_FDIV_MASK) | FTMRH_FCLKDIV_FDIV(FLASH_CLK_DIV);
+  }
+}
+
+/* Функция обязана выполняться из ОЗУ (.data), пока контроллер Flash занят записью */
+__attribute__((noinline, section(".data")))
+static void FTMRH_LaunchCommand(void)
+{
+  __disable_irq();
+  MCM->PLACR |= MCM_PLACR_ESFC_MASK;
+  FTMRH->FSTAT = FTMRH_FSTAT_CCIF_MASK;
+
+  while ((FTMRH->FSTAT & FTMRH_FSTAT_CCIF_MASK) == 0U) {}
+  __enable_irq();
+}
+
+static bool FTMRH_CheckErrors(void)
+{
+  uint8_t err_mask = FTMRH_FSTAT_ACCERR_MASK | FTMRH_FSTAT_FPVIOL_MASK |
+    FTMRH_FSTAT_MGSTAT0_MASK | FTMRH_FSTAT_MGSTAT1_MASK;
+  return ((FTMRH->FSTAT & err_mask) == 0U);
+}
+
+static bool EEPROM_WriteByte(uint8_t offset, uint8_t data)
+{
+  uint32_t addr = EEPROM_BASE_ADDR + offset;
+  FTMRH->FSTAT = FTMRH_FSTAT_ACCERR_MASK | FTMRH_FSTAT_FPVIOL_MASK;
+
+  FTMRH->FCCOBIX = 0x0U;
+  FTMRH->FCCOBHI = FTMRH_CMD_PROGRAM_EEP;
+  FTMRH->FCCOBLO = (uint8_t)(addr >> 16);
+
+  FTMRH->FCCOBIX = 0x1U;
+  FTMRH->FCCOBHI = (uint8_t)(addr >> 8);
+  FTMRH->FCCOBLO = (uint8_t)(addr);
+
+  FTMRH->FCCOBIX = 0x2U;
+  FTMRH->FCCOBLO = data;
+
+  FTMRH_LaunchCommand();
+  return FTMRH_CheckErrors();
+}
+
+static uint8_t EEPROM_ReadByte(uint8_t offset)
+{
+  return *((volatile uint8_t *)(EEPROM_BASE_ADDR + offset));
+}
+
+static bool Flash_EraseSector(uint32_t addr)
+{
+  if ((addr < FLASH_SAFE_WRITE_START) || (addr >= FLASH_TOTAL_SIZE) || ((addr & 0x1FFU) != 0U)) {
+    return false; // Защита области программы и проверка кратности 512 байт
+  }
+
+  FTMRH->FSTAT = FTMRH_FSTAT_ACCERR_MASK | FTMRH_FSTAT_FPVIOL_MASK;
+
+  FTMRH->FCCOBIX = 0x0U;
+  FTMRH->FCCOBHI = FTMRH_CMD_ERASE_SECTOR;
+  FTMRH->FCCOBLO = (uint8_t)(addr >> 16);
+
+  FTMRH->FCCOBIX = 0x1U;
+  FTMRH->FCCOBHI = (uint8_t)(addr >> 8);
+  FTMRH->FCCOBLO = (uint8_t)(addr);
+
+  FTMRH_LaunchCommand();
+  return FTMRH_CheckErrors();
+}
+
+static bool Flash_ProgramWord(uint32_t addr, uint32_t data)
+{
+  if ((addr < FLASH_SAFE_WRITE_START) || (addr >= FLASH_TOTAL_SIZE) || ((addr & 0x3U) != 0U)) {
+    return false; // Защита области программы и проверка кратности 4 байт
+  }
+
+  FTMRH->FSTAT = FTMRH_FSTAT_ACCERR_MASK | FTMRH_FSTAT_FPVIOL_MASK;
+
+  FTMRH->FCCOBIX = 0x0U;
+  FTMRH->FCCOBHI = FTMRH_CMD_PROGRAM_FLASH;
+  FTMRH->FCCOBLO = (uint8_t)(addr >> 16);
+
+  FTMRH->FCCOBIX = 0x1U;
+  FTMRH->FCCOBHI = (uint8_t)(addr >> 8);
+  FTMRH->FCCOBLO = (uint8_t)(addr);
+
+  /* Младшие 16 бит (Word 0) */
+  FTMRH->FCCOBIX = 0x2U;
+  FTMRH->FCCOBHI = (uint8_t)(data >> 8);
+  FTMRH->FCCOBLO = (uint8_t)(data);
+
+  /* Старшие 16 бит (Word 1) */
+  FTMRH->FCCOBIX = 0x3U;
+  FTMRH->FCCOBHI = (uint8_t)(data >> 24);
+  FTMRH->FCCOBLO = (uint8_t)(data >> 16);
+
+  FTMRH_LaunchCommand();
+  return FTMRH_CheckErrors();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+// БЛОК 3: КОНТРОЛЬНАЯ СУММА ПРОШИВКИ (CRC32 IEEE 802.3 БЕЗ ТАБЛИЦ ДЛЯ ЭКОНОМИИ FLASH)
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static uint32_t Calc_Firmware_CRC32(void)
+{
+  uint32_t crc = 0xFFFFFFFFUL;
+  const uint8_t *flash_ptr = (const uint8_t *)FLASH_BASE_ADDR;
+
+  for (uint32_t i = 0U; i < FLASH_TOTAL_SIZE; i++) {
+    crc ^= flash_ptr[i];
+    for (uint8_t bit = 0U; bit < 8U; bit++) {
+      if ((crc & 1UL) != 0UL) {
+	crc = (crc >> 1) ^ 0xEDB88320UL;
+      } else {
+	crc >>= 1;
+      }
+    }
+  }
+  return ~crc;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+// БЛОК 4: САМОПИСНЫЙ ПАРСЕР КОМАНД И СТРОК (БЕЗ STDLIB)
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static char ToUpperChar(char c)
+{
+  if (c >= 'a' && c <= 'z') {
+    return (char)(c - ('a' - 'A'));
+  }
+  return c;
+}
+
+static bool StrEqual(const char *s1, const char *s2)
+{
+  while (*s1 != '\0' && *s2 != '\0') {
+    if (ToUpperChar(*s1) != ToUpperChar(*s2)) {
+      return false;
+    }
+    s1++;
+    s2++;
+  }
+  return (*s1 == '\0' && *s2 == '\0');
+}
+
+static const char *SkipSpaces(const char *p)
+{
+  while (*p == ' ' || *p == '\t') {
+    p++;
+  }
+  return p;
+}
+
+static bool ParseHex(const char **str_ptr, uint32_t *out_val)
+{
+  const char *p = SkipSpaces(*str_ptr);
+  if (*p == '\0') {
+    return false;
+  }
+
+  if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+    p += 2;
+  }
+
+  uint32_t val = 0U;
+  uint8_t digits = 0U;
+
+  while (*p != '\0' && *p != ' ' && *p != '\t') {
+    char c = ToUpperChar(*p);
+    uint8_t nibble;
+
+    if (c >= '0' && c <= '9') {
+      nibble = (uint8_t)(c - '0');
+    } else if (c >= 'A' && c <= 'F') {
+      nibble = (uint8_t)(c - 'A' + 10);
+    } else {
+      return false; // Недопустимый символ
+    }
+
+    if (digits >= 8U) {
+      return false; // Переполнение 32-битного числа
+    }
+
+    val = (val << 4) | nibble;
+    digits++;
+    p++;
+  }
+
+  if (digits == 0U) {
+    return false;
+  }
+
+  *out_val = val;
+  *str_ptr = p;
+  return true;
+}
+
+static void PrintHelp(void)
+{
+  UART_SendStr("Commands (HEX format):\r\n"
+	       "  RREG <addr>        - Read 32-bit register\r\n"
+	       "  WREG <addr> <val>  - Write 32-bit register\r\n"
+	       "  REEP <off>         - Read EEPROM byte (00..FF)\r\n"
+	       "  WEEP <off> <val>   - Write EEPROM byte (00..FF)\r\n"
+	       "  RFLS <addr>        - Read 32-bit Flash word\r\n"
+	       "  EFLS <addr>        - Erase 512B Flash sector (>=8000)\r\n"
+	       "  WFLS <addr> <val>  - Write 32-bit Flash word (>=8000)\r\n"
+	       "  CRC                - Calc 64KB Firmware CRC32\r\n");
+}
+static void ExecuteCommand(const char *line)
+{
+  char cmd[12];
+  uint8_t i = 0U;
+  const char *p = SkipSpaces(line);
+  /* Выделяем имя команды */
+  while (*p != '\0' && *p != ' ' && *p != '\t' && i < (sizeof(cmd) - 1U)) {
+    cmd[i++] = *p++;
+  }
+  cmd[i] = '\0';
+  uint32_t arg1 = 0U;
+  uint32_t arg2 = 0U;
+  if (StrEqual(cmd, "HELP")) {
+    PrintHelp();
+  }
+  else if (StrEqual(cmd, "RREG")) {
+    if (ParseHex(&p, &arg1) && ((arg1 & 0x3U) == 0U)) {
+      uint32_t val = *((volatile uint32_t *)arg1);
+      UART_SendStr("VAL: ");
+      UART_SendHex32(val);
+      UART_SendStr("\r\n");
+    } else {
+      UART_SendStr("ERR: Invalid or unaligned addr\r\n");
+    }
+  }
+  else if (StrEqual(cmd, "WREG")) {
+    if (ParseHex(&p, &arg1) && ParseHex(&p, &arg2) && ((arg1 & 0x3U) == 0U)) {
+      *((volatile uint32_t *)arg1) = arg2;
+      UART_SendStr("OK\r\n");
+    } else {
+      UART_SendStr("ERR: Usage WREG  \r\n");
+    }
+  }
+  else if (StrEqual(cmd, "REEP")) {
+    if (ParseHex(&p, &arg1) && (arg1 < EEPROM_SIZE_BYTES)) {
+      uint8_t val = EEPROM_ReadByte((uint8_t)arg1);
+      UART_SendStr("EEP[0x");
+      UART_SendHex8((uint8_t)arg1);
+      UART_SendStr("] = 0x");
+      UART_SendHex8(val);
+      UART_SendStr("\r\n");
+    } else {
+      UART_SendStr("ERR: Offset 00..FF\r\n");
+    }
+  }
+  else if (StrEqual(cmd, "WEEP")) {
+    if (ParseHex(&p, &arg1) && ParseHex(&p, &arg2) && (arg1 < EEPROM_SIZE_BYTES) && (arg2 <= 0xFFU)) {
+      if (EEPROM_WriteByte((uint8_t)arg1, (uint8_t)arg2)) {
+	UART_SendStr("OK\r\n");
+      } else {
+	UART_SendStr("ERR: EEPROM write failed\r\n");
+      }
+    } else {
+      UART_SendStr("ERR: Usage WEEP <00..FF> <00..FF>\r\n");
+    }
+  }
+  else if (StrEqual(cmd, "RFLS")) {
+    if (ParseHex(&p, &arg1) && (arg1 < FLASH_TOTAL_SIZE) && ((arg1 & 0x3U) == 0U)) {
+      uint32_t val = *((volatile uint32_t *)arg1);
+      UART_SendStr("FLS[");
+      UART_SendHex32(arg1);
+      UART_SendStr("] = ");
+      UART_SendHex32(val);
+      UART_SendStr("\r\n");
+    } else {
+      UART_SendStr("ERR: Invalid Flash addr\r\n");
+    }
+  }
+  else if (StrEqual(cmd, "EFLS")) {
+    if (ParseHex(&p, &arg1) && Flash_EraseSector(arg1)) {
+      UART_SendStr("OK (Sector erased)\r\n");
+    } else {
+      UART_SendStr("ERR: Addr must be >= 0x8000 and 512B aligned\r\n");
+    }
+  }
+  else if (StrEqual(cmd, "WFLS")) {
+    if (ParseHex(&p, &arg1) && ParseHex(&p, &arg2) && Flash_ProgramWord(arg1, arg2)) {
+      UART_SendStr("OK\r\n");
+    } else {
+      UART_SendStr("ERR: Flash write failed (addr >= 0x8000, 4B aligned, erased)\r\n");
+    }
+  }
+  else if (StrEqual(cmd, "CRC")) {
+    uint32_t crc = Calc_Firmware_CRC32();
+    UART_SendStr("FW CRC32: ");
+    UART_SendHex32(crc);
+    UART_SendStr("\r\n");
+  }
+  else {
+    UART_SendStr("ERR: Unknown command (type HELP)\r\n");
+  }
+}
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+// ПУБЛИЧНЫЕ ФУНКЦИИ МОДУЛЯ
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+void UART_CLI_Init(void)
+{
+  FTMRH_Init();
+  /* Включаем тактирование UART1 */
+  SIM->SCGC |= SIM_SCGC_UART1_MASK;
+  /* Скорость 9600 бод при частоте шины 16 МГц: 16000000 / (16 * 9600) = 104 */
+  UART1->BDH = 0x00U;
+  UART1->BDL = 104U;
+  UART1->C1  = 0x00U;
+  /* Разрешаем прием, передачу и прерывание по приему */
+  UART1->C2 = UART_C2_TE_MASK | UART_C2_RE_MASK | UART_C2_RIE_MASK;
+  NVIC_ClearPendingIRQ(UART1_IRQn);
+  NVIC_EnableIRQ(UART1_IRQn);
+  UART_SendStr("\r\n=== S9KEAZN64 CLI Ready (type HELP) ===\r\n> ");
+}
+void UART_CLI_Process(void)
+{
+  if (cmd_ready) {
+    ExecuteCommand((const char *)rx_buf);
+    rx_idx = 0U;
+    cmd_ready = false;
+    UART_SendStr("> ");
+  }
+}
+
+/*
+### Как подключить в проект:
+1. Добавьте `${PROJECT_SOURCE_DIR}/uart_cli.c` в `add_executable` внутри `CMakeLists.txt`.
+2. В `main.c` подключите `#include "uart_cli.h"`, вызовите `UART_CLI_Init();` после `CLK_Init_8MHz_to_32MHz()`, а в бесконечном цикле `while(1)` добавьте вызов `UART_CLI_Process();`.
+3. **Проверка пинов UART1:** По умолчанию после сброса UART1 на S9KEAZN64AMLH работает на пинах **PTC6 (RX)** и **PTC7 (TX)** (`SIM->PINSEL` бит `UART1PS = 0`). Если на вашей плате разведены **PTF2 (RX)** и **PTF3 (TX)**, добавьте перед настройкой `UART1` одну строчку: `SIM->PINSEL |= SIM_PINSEL_UART1PS_MASK;`.
+
+<FollowUp>
+Проверьте разводку пинов **UART1** на вашей плате (**PTC6/PTC7** или **PTF2/PTF3**) и попробуйте отправить команду `HELP` или `CRC` через терминал (`picocom -b 9600 /dev/ttyUSB0`). Напишите, если нужно добавить поддержку 8/16-битного чтения регистров (многие регистры Kinetis вроде `UART1->S1` или `ICS->C1` имеют ширину 8 бит).
+</FollowUp>
+*/

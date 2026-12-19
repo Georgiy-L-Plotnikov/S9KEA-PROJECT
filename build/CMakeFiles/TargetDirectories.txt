@@ -1,0 +1,3 @@
+/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build/CMakeFiles/s9kea64_firmware.elf.dir
+/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build/CMakeFiles/edit_cache.dir
+/home/komp/00_PROGRAMMING/00_s9kea_project_New3/build/CMakeFiles/rebuild_cache.dir
